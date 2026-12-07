@@ -50,10 +50,12 @@ https://db.indra.bio/api-docs
 Evidence provenance
 ===================
 
-Set ``INDRA_DB_API_PROVENANCE_DB`` to the path of a prepared provenance
-SQLite file. The service opens this file read-only. Statement JSON includes
-``provenance_classification`` on matching evidence, using the statement hash,
-evidence source hash, and publication identifier.
+Use the standalone
+`INDRA Evidence Provenance workflow <https://github.com/prasham21/indra-evidence-provenance>`_
+to classify evidence and build ``serving.sqlite``. Set
+``INDRA_DB_API_PROVENANCE_DB`` to that file's path. The API opens the file
+read-only and includes ``provenance_classification`` in statement JSON when
+the statement hash, evidence source hash, and publication identifier match.
 
 ``GET /provenance/classifications?statement=<hash>&explanation=true`` returns
 classifications for evidence visible to the caller. Supply up to 100 hashes

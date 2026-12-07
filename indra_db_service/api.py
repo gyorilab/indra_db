@@ -42,6 +42,7 @@ from indra_db_service.llm import (
     add_llm_relation_correctness,
     get_llm_verifications,
 )
+from indra_db_service.provenance import parse_provenance_request
 from indra_db_service.util import (
     sec_since,
     get_s3_client,
@@ -395,6 +396,16 @@ def old_search():
         endpoint=url_base,
         reverse_source_mapping=rev_source_mapping,
     )
+
+
+@app.route("/provenance/classifications", methods=["GET"])
+@user_log_endpoint
+def provenance_classifications():
+    try:
+        hashes, explanations, limit = parse_provenance_request(request.args)
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return ProvenanceApiCall(env, hashes, explanations, limit).run('statements')
 
 
 @app.route("/llm/verifications", methods=["GET"])

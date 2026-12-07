@@ -47,6 +47,22 @@ https://db.indra.bio/openapi.yaml
 or the Swagger UI at:
 https://db.indra.bio/api-docs
 
+Evidence provenance
+===================
+
+Use the standalone
+`INDRA Evidence Provenance workflow <https://github.com/prasham21/indra-evidence-provenance>`_
+to classify evidence and build ``serving.sqlite``. Set
+``INDRA_DB_API_PROVENANCE_DB`` to that file's path. The API opens the file
+read-only and includes ``provenance_classification`` in statement JSON when
+the statement hash, evidence source hash, and publication identifier match.
+
+``GET /provenance/classifications?statement=<hash>&explanation=true`` returns
+classifications for evidence visible to the caller. Supply up to 100 hashes
+as repeated or comma-separated ``statement`` values. The ``ev_limit`` parameter
+limits evidence checked per statement (default 1,000, maximum 10,000).
+The response reports coverage and returns HTTP 503 when the file is unavailable.
+
 The Statement Endpoints
 =======================
 

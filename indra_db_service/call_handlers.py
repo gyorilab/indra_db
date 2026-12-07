@@ -1,6 +1,7 @@
 __all__ = ['ApiCall', 'FromAgentsApiCall', 'FromHashApiCall',
            'FromHashesApiCall', 'FromPapersApiCall', 'FromSimpleJsonApiCall',
-           'FromAgentJsonApiCall', 'DirectQueryApiCall', 'pop_request_bool']
+           'FromAgentJsonApiCall', 'DirectQueryApiCall', 'ProvenanceApiCall',
+           'pop_request_bool']
 
 import sys
 import json
@@ -28,6 +29,10 @@ from indra_db_service.config import MAX_STMTS, REDACT_MESSAGE, TITLE, TESTING, \
 from indra_db_service.errors import HttpUserError, ResultTypeError
 from indra_db_service.llm import add_llm_relation_correctness, \
     add_llm_verifications
+from indra_db_service.provenance import (
+    ProvenanceUnavailable, add_provenance_annotations,
+    get_provenance_classifications,
+)
 from indra_db_service.util import LogTracker, sec_since, get_source,\
     process_agent,  process_mesh_term, DbAPIError, iter_free_agents, \
     _make_english_from_meta
@@ -265,6 +270,9 @@ class ApiCall:
                         if stmt is None:
                             stmt = stmts_from_json([entry])[0]
                         eng = _format_stmt_text(stmt)
+                        # Redacted text can hash differently from the original.
+                        for ev, original in zip(stmt.evidence, entry['evidence']):
+                            ev.source_hash = original.get('source_hash')
                         entry['evidence'] = _format_evidence_text(stmt)
                     else:
                         eng = _make_english_from_meta(entry)
@@ -358,6 +366,7 @@ class StatementApiCall(ApiCall):
     def produce_response(self, result):
         if result.result_type == 'statements':
             add_llm_verifications(result.results)
+            add_provenance_annotations(result.results)
             res_json = result.json()
 
             # Add derived values to the res_json.
@@ -643,6 +652,28 @@ class FromHashApiCall(StatementApiCall):
     def _build_db_query(self):
         self.web_query['hashes'] = [self._pop('hash')]
         return self._db_query_from_web_query()
+
+
+class ProvenanceApiCall(StatementApiCall):
+    def __init__(self, env, hashes, explanations, evidence_limit):
+        super().__init__(env)
+        self.hashes = hashes
+        self.explanations = explanations
+        self.limit = len(hashes)
+        self.web_query['ev_limit'] = evidence_limit
+
+    def _build_db_query(self):
+        return HasHash(self.hashes)
+
+    def produce_response(self, result):
+        try:
+            payload = get_provenance_classifications(
+                result.results, self.hashes, result.evidence_counts,
+                self.explanations, self.special['ev_limit'])
+        except ProvenanceUnavailable as error:
+            return Response(str(error), 503)
+        return Response(json.dumps(payload), mimetype='application/json',
+                        headers={'Cache-Control': 'no-store'})
 
 
 class FromPapersApiCall(StatementApiCall):

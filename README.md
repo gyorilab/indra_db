@@ -15,7 +15,7 @@ knowledge at your fingertips through a direct Python client and a REST api.
 The INDRA DB is available via a web UI at: https://db.indra.bio
 
 At the same URL, a REST service is also available which allows for programmatic usage
-as documented here: https://github.com/gyorilab/indra_db/blob/master/indra_db_service/README.rst
+as documented here: https://gyorilab.github.io/indra_db/rest_api_doc/index.html
 
 A convenient way to query the INDRA DB is via INDRA's built-in client towards INDRA DB
 which is documented here: https://indra.readthedocs.io/en/latest/modules/sources/indra_db_rest/index.html.

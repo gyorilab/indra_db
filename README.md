@@ -34,21 +34,22 @@ We have read all available content, and every day we run the following readers:
 we read all new content with the following readers:
 - [Eidos](https://github.com/clulab/eidos)
 - [ISI](https://github.com/sgarg87/big_mech_isi_gg)
-- [MTI](https://ii.nlm.nih.gov/MTI/index.shtml) - used specifically to tag
-content with topic terms.
+- MTI (webservice no longer available,
+  [archived page about the tool](https://wayback.archive-it.org/7867/20241213191923/https://lhncbc.nlm.nih.gov/ii/tools/MTI.html)) -
+  used specifically to tag content with topic terms.
 
 we read a limited subset of new content with the following readers:
-- [TRIPS](http://trips.ihmc.us/parser/cgi/drum)
+- [TRIPS](https://trips.ihmc.us/parser/)
 
 on the latest content drawn from:
 - [PubMed](https://www.ncbi.nlm.nih.gov/pubmed/) - ~19 million abstracts and ~29 million titles
-- [PubMed Central](/www.ncbi.nlm.nih.gov/pmc/) - ~2.7 million fulltext
+- [PubMed Central](https://pmc.ncbi.nlm.nih.gov/) - ~2.7 million fulltext
 - [Elsevier](https://www.elsevier.com/) - ~0.7 million fulltext 
 (requires special access)
 
 ### Other Readers
 We also include more or less static content extracted from the following readers:
-- [RLIMS-P](https://research.bioinformatics.udel.edu/rlimsp/)
+- [RLIMS-P](https://research.bioinformatics.udel.edu/itextmine/integrate)
 
 ### Other Databases
 We include the information from these pre-existing databases:
@@ -57,13 +58,13 @@ We include the information from these pre-existing databases:
 - [SIGNOR](https://signor.uniroma2.it/)
 - [BioGRID](https://thebiogrid.org/)
 - [TAS](https://www.biorxiv.org/content/10.1101/358978v1)
-- [TRRUST](https://omictools.com/trrust-tool)
+- [TRRUST](https://www.grnpedia.org/trrust/)
 - [PhosphoSitePlus](https://www.phosphosite.org/)
-- [Causal Biological Networks Database](http://www.causalbionet.com/)
-- [VirHostNet](http://virhostnet.prabi.fr/)
+- [Causal Biological Networks Database](https://github.com/pybel/cbn-bel) (bel export)
+- _VirHostNet_ (retired) - [paper link](https://doi.org/10.1093/nar/gkn794)
 - [CTD](http://ctdbase.org/)
-- [Phospho.ELM](http://phospho.elm.eu.org/)
-- [DrugBank](https://www.drugbank.ca/)
+- _Phospho.ELM_ (retired) - [paper link](https://doi.org/10.1093/nar/gkq1104)
+- [DrugBank](https://go.drugbank.com/)
 - [CONIB](https://pharmacome.github.io/conib/)
 - [CRoG](https://github.com/chemical-roles/chemical-roles)
 - [DGI](https://www.dgidb.org/)

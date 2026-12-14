@@ -825,6 +825,8 @@ class PMC(_NihAwsManager):
         """
         logger.info("Getting a list of text refs that already correspond "
                     "to PMC content.")
+        # A PMCID with only a PubMed TextRef/abstract is intentionally absent
+        # here, so it is treated as new PMC full-text content.
         pmcid_rows = (
             db.session.query(db.TextRef.pmcid)
             .filter(

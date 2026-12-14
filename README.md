@@ -5,10 +5,10 @@
 The INDRA (Integrated Network and Dynamical Reasoning Assembler) Database is a
 framework for creating, maintaining, and accessing a database of content,
 readings, and statements. This implementation is currently designed to work
-primarily with Amazon Web Services RDS running Postrgres 9+. Used as a backend
-to INDRA, the INDRA Database provides a systematic way of scaling the knowledge
-acquired from other databases, reading, and manual input, and puts that
-knowledge at your fingertips through a direct Python client and a REST api.
+with Amazon Web Services RDS running Postgres. Used as a backend to INDRA, 
+the INDRA Database provides a systematic way of scaling the knowledge
+acquired from other databases, reading, and manual input. The database is 
+accessible through a Python client and a REST api.
 
 ## REST API
 
@@ -24,7 +24,10 @@ which is documented here: https://indra.readthedocs.io/en/latest/modules/sources
 
 The INDRA Database currently integrates and distills knowledge from several
 different sources, both biology-focused natural language processing systems and
-other pre-existing databases
+other pre-existing databases.
+
+For an up-to-date summary of the content in the INDRA Database, see the summary 
+page at https://db.indra.bio/summary.
 
 ### Daily Readers
 We have read all available content, and every day we run the following readers:
@@ -38,14 +41,13 @@ we read all new content with the following readers:
   [archived page about the tool](https://wayback.archive-it.org/7867/20241213191923/https://lhncbc.nlm.nih.gov/ii/tools/MTI.html)) -
   used specifically to tag content with topic terms.
 
-we read a limited subset of new content with the following readers:
+we read a limited subset of new content with the following reader:
 - [TRIPS](https://trips.ihmc.us/parser/)
 
 on the latest content drawn from:
-- [PubMed](https://www.ncbi.nlm.nih.gov/pubmed/) - ~19 million abstracts and ~29 million titles
-- [PubMed Central](https://pmc.ncbi.nlm.nih.gov/) - ~2.7 million fulltext
-- [Elsevier](https://www.elsevier.com/) - ~0.7 million fulltext 
-(requires special access)
+- [PubMed](https://www.ncbi.nlm.nih.gov/pubmed/)
+- [PubMed Central](https://pmc.ncbi.nlm.nih.gov/)
+- [Elsevier](https://www.elsevier.com/) (requires special access)
 
 ### Other Readers
 We also include more or less static content extracted from the following readers:
@@ -53,7 +55,7 @@ We also include more or less static content extracted from the following readers
 
 ### Other Databases
 We include the information from these pre-existing databases:
-- [Pathway Commons database](http://pathwaycommons.org/)
+- [Pathway Commons database](https://pathwaycommons.org/)
 - [BEL Large Corpus](https://github.com/OpenBEL/)
 - [SIGNOR](https://signor.uniroma2.it/)
 - [BioGRID](https://thebiogrid.org/)

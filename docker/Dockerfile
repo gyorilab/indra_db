@@ -3,6 +3,7 @@ FROM ${AWS_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com/indra:latest
 
 ARG BUILD_BRANCH
 ARG INDRA_BRANCH
+ARG INDRA_DB_REPO=https://github.com/gyorilab/indra_db.git
 
 ENV DIRPATH /sw
 ENV PYTHONPATH "$PYTHONPATH:${DIRPATH}/covid-19"
@@ -45,7 +46,7 @@ RUN pip install "sqlalchemy<1.4"
 RUN pip install bs4
 
 # Install indra_db
-RUN git clone https://github.com/gyorilab/indra_db.git && \
+RUN git clone $INDRA_DB_REPO && \
     cd indra_db && \
     pip install -e .[all] && \
     pip list && \
@@ -54,4 +55,3 @@ RUN git clone https://github.com/gyorilab/indra_db.git && \
     echo "BUILD_BRANCH =" $BUILD_BRANCH && \
     git branch && \
     echo "[indra]" > /root/.config/indra/config.ini
-

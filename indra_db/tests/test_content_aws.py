@@ -1,4 +1,5 @@
 from indra_db.cli.content_aws import PMC
+from indra_db.cli.content import run
 from indra_db.databases import texttypes
 
 import pytest
@@ -28,6 +29,117 @@ def test_nih_aws_client_inventory():
 
         xml_key = client.get_xml_key(article_prefix)
         assert xml_key == f"{article_prefix}/{article_prefix}.xml"
+
+
+def test_article_versions_from_inventory(tmp_path, monkeypatch):
+    client = _NihAwsClient(local=True, local_root=str(tmp_path))
+    inventory_rows = [
+        ("PMC1", 1, "PMC1.1", "metadata/PMC1.1.json"),
+        ("PMC1", 2, "PMC1.2", "metadata/PMC1.2.json"),
+        ("PMC2", 1, "PMC2.1", "metadata/PMC2.1.json"),
+        ]
+    monkeypatch.setattr(
+        client, "iter_article_versions_from_inventory",
+        lambda: iter(inventory_rows)
+        )
+
+    article_versions = client.get_article_versions_from_inventory(
+        skip_pmcids={"PMC2"}
+        )
+
+    assert article_versions == {
+        "PMC1": [
+            (1, "PMC1.1", "metadata/PMC1.1.json"),
+            (2, "PMC1.2", "metadata/PMC1.2.json"),
+            ]
+        }
+
+
+def test_select_version_per_source(tmp_path, monkeypatch):
+    pmc = PMC(local=True, local_root=str(tmp_path))
+    article_versions = {
+        "PMC1": [
+            (1, "PMC1.1", "metadata/PMC1.1.json"),
+            (2, "PMC1.2", "metadata/PMC1.2.json"),
+            (3, "PMC1.3", "metadata/PMC1.3.json"),
+            ],
+        "PMC2": [
+            (1, "PMC2.1", "metadata/PMC2.1.json"),
+            ],
+        }
+    metadata = {
+        "metadata/PMC1.1.json": {
+            "pmcid": "PMC1", "version": 1,
+            "is_manuscript": True, "is_pmc_openaccess": False,
+            },
+        "metadata/PMC1.2.json": {
+            "pmcid": "PMC1", "version": 2,
+            "is_manuscript": False, "is_pmc_openaccess": True,
+            },
+        "metadata/PMC1.3.json": {
+            "pmcid": "PMC1", "version": 3,
+            "is_manuscript": False, "is_pmc_openaccess": True,
+            },
+        "metadata/PMC2.1.json": {
+            "pmcid": "PMC2", "version": 1,
+            "is_manuscript": True, "is_pmc_openaccess": True,
+            },
+        }
+    monkeypatch.setattr(pmc.aws, "get_json", metadata.get)
+
+    selected = list(pmc.iter_metadata(article_versions))
+
+    assert [(source, key) for source, key, _ in selected] == [
+        ("pmc_oa", "metadata/PMC1.3.json"),
+        ("manuscripts", "metadata/PMC1.1.json"),
+        ("manuscripts", "metadata/PMC2.1.json"),
+        ]
+
+
+def test_content_cli_uses_aws_pmc():
+    source_param = next(param for param in run.params
+                        if param.name == "sources")
+    assert source_param.type.choices == ["pubmed", "pmc"]
+
+
+def test_flush_source_batch_uses_bulk_copy(tmp_path):
+    pmc = PMC(local=True, local_root=str(tmp_path))
+    uploaded = []
+
+    class FakeDb:
+        def __init__(self):
+            self.copies = []
+
+        def copy_lazy(self, table, data, cols, constraint=None):
+            self.copies.append((table, data, cols, constraint))
+
+    db = FakeDb()
+    pmc.upload_batch_for_source = (
+        lambda db, source, trs, tcs:
+        uploaded.append((source, trs, tcs))
+        )
+    batch = {
+        "labels": [("PMC1.1/PMC1.1.xml", 0, 0),
+                   ("PMC2.1/PMC2.1.xml", 1, 0)],
+        "trs": [{"pmcid": "PMC1"}, {"pmcid": "PMC2"}],
+        "tcs": [{"pmcid": "PMC1"}, {"pmcid": "PMC2"}],
+        }
+
+    pmc._flush_source_batch(db, "pmc_oa", batch)
+
+    assert len(uploaded) == 1
+    assert db.copies == [
+        (
+            "source_file",
+            {
+                ("pmc_oa", "PMC1.1/PMC1.1.xml"),
+                ("pmc_oa", "PMC2.1/PMC2.1.xml"),
+                },
+            ("source", "name"),
+            "source-name",
+            )
+        ]
+    assert batch == {"labels": [], "trs": [], "tcs": []}
 
 
 def test_nih_aws_client_pmcid():

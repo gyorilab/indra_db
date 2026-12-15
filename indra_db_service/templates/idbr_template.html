@@ -67,8 +67,7 @@
           </a>
         </li>
         <li>
-          <a class="nav-link" href="https://gyorilab.github.io/indra_db/rest_api_doc/index.html"
-             target="_blank">
+          <a class="nav-link" href="{{ url_for('swagger_ui') }}" target="_blank">
             Rest API
           </a>
         </li>
@@ -76,11 +75,6 @@
           <a class="nav-link" href="{{ url_for('get_summary') }}"
              target="_blank">
             Summary
-          </a>
-        </li>
-        <li>
-          <a class="nav-link" href="{{ url_for('swagger_ui') }}" target="_blank">
-            API Docs
           </a>
         </li>
       </ul>

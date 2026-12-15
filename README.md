@@ -17,6 +17,9 @@ The INDRA DB is available via a web UI at: https://db.indra.bio
 At the same URL, a REST service is also available which allows for programmatic usage
 as documented here: https://gyorilab.github.io/indra_db/rest_api_doc/index.html
 
+A Swagger UI documentation of the REST API is available at:
+https://db.indra.bio/api-docs
+
 A convenient way to query the INDRA DB is via INDRA's built-in client towards INDRA DB
 which is documented here: https://indra.readthedocs.io/en/latest/modules/sources/indra_db_rest/index.html.
 

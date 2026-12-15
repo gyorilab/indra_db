@@ -59,7 +59,7 @@ We include the information from these pre-existing databases:
 - [BEL Large Corpus](https://github.com/OpenBEL/)
 - [SIGNOR](https://signor.uniroma2.it/)
 - [BioGRID](https://thebiogrid.org/)
-- [TAS](https://www.biorxiv.org/content/10.1101/358978v1)
+- [TAS](https://labsyspharm.shinyapps.io/smallmoleculesuite/)
 - [TRRUST](https://www.grnpedia.org/trrust/)
 - [PhosphoSitePlus](https://www.phosphosite.org/)
 - [Causal Biological Networks Database](https://github.com/pybel/cbn-bel) (bel export)

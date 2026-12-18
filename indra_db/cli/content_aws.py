@@ -527,7 +527,23 @@ class PMC(_NihAwsManager):
              .filter(db.TextRef.pmcid_in(arc_pmcid_list)))
         existing_tc_meta = q.all()
 
-        pmcid_trid_dict = {pmcid: trid for pmcid, trid, _ in existing_tc_meta}
+        pmcid_trids = {}
+        for pmcid, trid, _ in existing_tc_meta:
+            pmcid_trids.setdefault(pmcid, set()).add(trid)
+        pmcid_trid_dict = {
+            pmcid: next(iter(trids))
+            for pmcid, trids in pmcid_trids.items()
+            if len(trids) == 1
+            }
+        ambiguous_pmcids = {
+            pmcid for pmcid, trids in pmcid_trids.items()
+            if len(trids) > 1
+            }
+        if ambiguous_pmcids:
+            logger.warning(
+                "Skipping content for %d PMCIDs attached to multiple "
+                "TextRefs.", len(ambiguous_pmcids)
+                )
 
         existing_tc_records = [
             (trid, self.my_source, formats.XML, text_type)
@@ -559,25 +575,17 @@ class PMC(_NihAwsManager):
         tr_data_set = {tuple([entry[id_type] for id_type in self.tr_cols])
                        for entry in tr_data}
 
-        filtered_tr_records, flawed_tr_records, updated_id_map = \
+        filtered_tr_records, _, _ = \
             self.filter_text_refs(db, tr_data_set,
                                   primary_id_types=primary_id_types)
-        pmcids_to_skip = {rec[primary_id_types.index('pmcid')]
-                          for cause, rec in flawed_tr_records
-                          if cause in ['pmcid', 'over_match_input',
-                                       'over_match_db']}
-        if len(pmcids_to_skip) != 0:
-            mod_tc_data = [
-                tc for tc in tc_data if tc['pmcid'] not in pmcids_to_skip
-                ]
-        else:
-            mod_tc_data = tc_data
-
         logger.info('Adding %d new text refs...' % len(filtered_tr_records))
         self.upload_text_refs(db, filtered_tr_records)
         gatherer.add('refs', len(filtered_tr_records))
 
-        filtered_tc_records = self.filter_text_content(db, mod_tc_data)
+        # A record may over-match on PMID/DOI while still having one exact
+        # PMCID TextRef. Let filter_text_content resolve content by PMCID
+        # instead of dropping every TextRef-review record up front.
+        filtered_tc_records = self.filter_text_content(db, tc_data)
 
         logger.info('Adding %d more text content entries...' %
                     len(filtered_tc_records))
@@ -648,6 +656,31 @@ class PMC(_NihAwsManager):
             }
         return tr_datum, tc_datum
 
+    def _iter_metadata_candidates(self, article_versions):
+        """Iterate over metadata candidates, newest first for each source."""
+        for versions in article_versions.values():
+            candidates = {source: [] for source in self.content_sources}
+            for version, _, metadata_key in versions:
+                try:
+                    metadata = self.aws.get_json(metadata_key)
+                except Exception as err:
+                    logger.warning("Could not load metadata %s: %s",
+                                   metadata_key, err)
+                    continue
+
+                source = self.get_source_from_metadata(metadata)
+                if source is not None:
+                    candidates[source].append(
+                        (version, metadata_key, metadata)
+                        )
+
+            for source in self.content_sources:
+                if candidates[source]:
+                    yield source, sorted(
+                        candidates[source], key=lambda item: item[0],
+                        reverse=True
+                        )
+
     def iter_metadata(self, article_versions):
         """Iterate over one metadata JSON object per PMCID and source.
 
@@ -666,30 +699,10 @@ class PMC(_NihAwsManager):
         metadata : dict
             The parsed metadata JSON.
         """
-        for versions in article_versions.values():
-            selected_metadata = {}
-            for version, _, metadata_key in versions:
-                try:
-                    metadata = self.aws.get_json(metadata_key)
-                except Exception as err:
-                    logger.warning("Could not load metadata %s: %s",
-                                   metadata_key, err)
-                    continue
-
-                source = self.get_source_from_metadata(metadata)
-                if source is None:
-                    continue
-
-                current = selected_metadata.get(source)
-                if current is None or version > current[0]:
-                    selected_metadata[source] = (
-                        version, metadata_key, metadata
-                        )
-
-            for source in self.content_sources:
-                if source in selected_metadata:
-                    _, metadata_key, metadata = selected_metadata[source]
-                    yield source, metadata_key, metadata
+        for source, candidates in self._iter_metadata_candidates(
+                article_versions):
+            _, metadata_key, metadata = candidates[0]
+            yield source, metadata_key, metadata
 
     def iter_xmls(self, article_versions):
         """Iterate over the xmls in the AWS bucket.
@@ -713,25 +726,26 @@ class PMC(_NihAwsManager):
         metadata : dict
             The parsed AWS metadata JSON.
         """
-        for idx, (source, metadata_key, metadata) in enumerate(
-                self.iter_metadata(article_versions)):
+        for idx, (source, candidates) in enumerate(
+                self._iter_metadata_candidates(article_versions)):
+            for _, metadata_key, metadata in candidates:
+                xml_url = metadata.get('xml_url')
+                if xml_url:
+                    xml_key = self.aws._clean_key(xml_url)
+                else:
+                    article_prefix = '%s.%s' % (metadata['pmcid'],
+                                                metadata['version'])
+                    xml_key = self.aws.get_xml_key(article_prefix)
 
-            xml_url = metadata.get('xml_url')
-            if xml_url:
-                xml_key = self.aws._clean_key(xml_url)
-            else:
-                article_prefix = '%s.%s' % (metadata['pmcid'],
-                                            metadata['version'])
-                xml_key = self.aws.get_xml_key(article_prefix)
+                try:
+                    xml_str = self.aws.get_file(xml_key)
+                except Exception as err:
+                    logger.warning("Could not download XML %s from %s: %s",
+                                   xml_key, metadata_key, err)
+                    continue
 
-            try:
-                xml_str = self.aws.get_file(xml_key)
-            except Exception as err:
-                logger.warning("Could not download XML %s from %s: %s",
-                               xml_key, metadata_key, err)
-                continue
-
-            yield (xml_key, idx, 0), source, xml_key, xml_str, metadata
+                yield (xml_key, idx, 0), source, xml_key, xml_str, metadata
+                break
 
     def iter_contents(self, article_versions):
         """Iterate over the files in AWS, yielding ref and content data.

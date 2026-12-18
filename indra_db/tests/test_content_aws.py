@@ -1,3 +1,4 @@
+from indra_db.cli import content_aws
 from indra_db.cli.content_aws import PMC
 from indra_db.cli.content import run
 from indra_db.databases import texttypes
@@ -94,6 +95,75 @@ def test_select_version_per_source(tmp_path, monkeypatch):
         ("manuscripts", "metadata/PMC1.1.json"),
         ("manuscripts", "metadata/PMC2.1.json"),
         ]
+
+
+def test_xml_falls_back_to_older_version(tmp_path, monkeypatch):
+    pmc = PMC(local=True, local_root=str(tmp_path))
+    article_versions = {
+        "PMC1": [
+            (1, "PMC1.1", "metadata/PMC1.1.json"),
+            (2, "PMC1.2", "metadata/PMC1.2.json"),
+            ]
+        }
+    metadata = {
+        "metadata/PMC1.1.json": {
+            "pmcid": "PMC1", "version": 1,
+            "is_manuscript": False, "is_pmc_openaccess": True,
+            },
+        "metadata/PMC1.2.json": {
+            "pmcid": "PMC1", "version": 2,
+            "is_manuscript": False, "is_pmc_openaccess": True,
+            },
+        }
+
+    def get_file(key):
+        if key == "PMC1.2/PMC1.2.xml":
+            raise FileNotFoundError(key)
+        return "<article/>"
+
+    monkeypatch.setattr(pmc.aws, "get_json", metadata.get)
+    monkeypatch.setattr(pmc.aws, "get_file", get_file)
+
+    xmls = list(pmc.iter_xmls(article_versions))
+
+    assert len(xmls) == 1
+    assert xmls[0][1:4] == (
+        "pmc_oa", "PMC1.1/PMC1.1.xml", "<article/>"
+        )
+
+
+def test_upload_batch_does_not_prefilter_text_ref_review(monkeypatch,
+                                                         tmp_path):
+    pmc = PMC(local=True, local_root=str(tmp_path))
+    tr = {
+        "pmid": "1", "pmcid": "PMC1", "doi": None,
+        "manuscript_id": None, "pub_year": 2020,
+        }
+    tc = {"pmcid": "PMC1"}
+    filtered = []
+
+    monkeypatch.setattr(pmc, "get_missing_pmids", lambda db, data: None)
+    monkeypatch.setattr(content_aws.gatherer, "add",
+                        lambda field, num=1: None)
+    monkeypatch.setattr(
+        pmc, "filter_text_refs",
+        lambda db, data, primary_id_types: (
+            set(), [("over_match_db", tuple(tr[col]
+                                             for col in pmc.tr_cols))], {}
+            )
+        )
+    monkeypatch.setattr(pmc, "upload_text_refs",
+                        lambda db, data: ({}, []))
+    monkeypatch.setattr(
+        pmc, "filter_text_content",
+        lambda db, data: filtered.extend(data) or set()
+        )
+    monkeypatch.setattr(pmc, "upload_text_content",
+                        lambda db, data: set())
+
+    pmc.upload_batch(object(), [tr], [tc])
+
+    assert filtered == [tc]
 
 
 def test_content_cli_uses_aws_pmc():

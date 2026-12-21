@@ -14,7 +14,7 @@ from typing import Optional, Iterable
 from typing import Union as TypeUnion
 from collections import OrderedDict, defaultdict
 from sqlalchemy import desc, true, select, or_, except_, func, null, and_, \
-    String, union, intersect
+    String, union, intersect, exists
 
 from indra import get_config
 from indra.sources.indra_db_rest.query_results import QueryResult, \
@@ -274,8 +274,10 @@ class AgentSQL(AgentJsonSQL):
             net_offset += more_offset
             q = q.offset(net_offset)
 
+        # Rows whose complexes are already covered are skipped, and each
+        # further round repeats the whole query, so fetch extra rows.
         if self._limit is not None:
-            q = q.limit(self._limit)
+            q = q.limit(2 * self._limit)
 
         return q
 
@@ -1612,6 +1614,12 @@ def gilda_ground(agent_text):
     return gilda_list
 
 
+def _escape_like(value):
+    """Return value with LIKE wildcards escaped so it matches literally."""
+    return (value.replace('\\', '\\\\').replace('%', '\\%')
+            .replace('_', '\\_'))
+
+
 class HasAgent(Query):
     """Get Statements that have a particular agent in a particular role.
 
@@ -1725,16 +1733,19 @@ class HasAgent(Query):
         return meta
 
     def _get_hash_query(self, ro, inject_queries=None):
-        # Get the base query and filter by regularized ID.
+        # Get the base query and filter by regularized ID. An escaped LIKE
+        # pattern is an exact match. Unlike ==, it can use the db_id and
+        # db_name indexes, which have an explicit collation.
         meta = self._get_table(ro)
         qry = self._base_query(ro)
         if self.regularized_id is not None:
-            qry = qry.filter(meta.db_id.like(self.regularized_id))
+            db_id = _escape_like(self.regularized_id)
+            qry = qry.filter(meta.db_id.like(db_id))
 
         # If we aren't going to one of the special tables for NAME or TEXT, we
         # need to filter by namespace.
         if self.namespace not in ['NAME', 'TEXT', None]:
-            qry = qry.filter(meta.db_name.like(self.namespace))
+            qry = qry.filter(meta.db_name.like(_escape_like(self.namespace)))
 
         # Convert the role to a number for faster lookup, or else apply
         # agent_num.
@@ -2705,8 +2716,19 @@ class Intersection(MergeQuery):
                         neg_tbl.c.belief.label('belief')
                     )
 
-                # Take the positive except the negative as our "table".
-                self._mk_hashes_al = except_(pos_sql, neg_sql).alias(self.name)
+                # Take the positive except the negative as our "table". The
+                # anti-join on mk_hash looks up only the positive hashes in
+                # the negative query, where EXCEPT would compute all of it.
+                pos_al = pos_sql.subquery('pos')
+                neg_al = neg_sql.subquery('neg')
+                no_neg = ~exists().where(neg_al.c.mk_hash == pos_al.c.mk_hash)
+                self._mk_hashes_al = (
+                    select([pos_al.c.mk_hash, pos_al.c.ev_count,
+                            pos_al.c.belief])
+                    .where(no_neg)
+                    .distinct()
+                    .alias(self.name)
+                )
             else:
                 sql_queries = [q.build_hash_query(ro, intrusive_list)
                                for q in chosen_queries]

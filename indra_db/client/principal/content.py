@@ -128,7 +128,8 @@ def get_content_by_refs(db, pmid_list=None, trid_list=None, sources=None,
                                      *clauses)
     if unzip:
         content_dict = {id_val: unpack(content)
-                        for id_val, content in content_list}
+                        for id_val, content in content_list
+                        if content}
     else:
         content_dict = {id_val: content for id_val, content in content_list}
     return content_dict

@@ -29,10 +29,7 @@ ENV PATH="$VENV_PATH/bin:$PATH"
 RUN mkdir -p /root/.config/indra && \
     echo "[indra]" > /root/.config/indra/config.ini && \
     # Install Python dependencies
-    pip install --upgrade pip && \
-    # Install cython first for pyjnius
-    pip install "cython<3.0" setuptools setuptools_scm wheel && \
-    pip install "pyjnius==1.1.4" --no-build-isolation && \
+    pip install --upgrade pip setuptools wheel && \
     pip install --prefer-binary python-libsbml || true && \
     pip install "pysb>=1.17.0" && \
     pip install "indra[all] @ git+https://github.com/gyorilab/indra.git" && \

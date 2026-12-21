@@ -956,7 +956,11 @@ class ReadonlySchema(Schema):
                         StringIndex('source_meta_only_src_idx', 'only_src'),
                         StringIndex('source_meta_activity_idx', 'activity'),
                         BtreeIndex('source_meta_type_num_idx', 'type_num'),
-                        BtreeIndex('source_meta_num_srcs_idx', 'num_srcs')]
+                        BtreeIndex('source_meta_num_srcs_idx', 'num_srcs'),
+                        # A small index of the statements whose only source
+                        # is medscan, for queries that exclude them
+                        BtreeIndex('source_meta_medscan_only_idx', 'mk_hash',
+                                   where="only_src LIKE 'medscan'")]
             loaded = False
 
             mk_hash = Column(BigInteger, primary_key=True)

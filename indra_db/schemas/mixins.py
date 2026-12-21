@@ -70,7 +70,10 @@ class IndraDBTable(metaclass=IndraDBTableMetaClass):
     def create_index(cls, db, index, commit=True):
         full_name = cls.full_name(force_schema=True)
         sql = (f"CREATE INDEX {index.name} ON {full_name} "
-               f"USING {index.definition} TABLESPACE pg_default;")
+               f"USING {index.definition} TABLESPACE pg_default")
+        if index.where is not None:
+            sql += f" WHERE {index.where}"
+        sql += ";"
         if commit:
             try:
                 cls.execute(db, sql)

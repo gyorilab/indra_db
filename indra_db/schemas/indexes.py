@@ -2,7 +2,7 @@ __all__ = ['BtreeIndex', 'StringIndex']
 
 
 class BtreeIndex(object):
-    def __init__(self, name, colname, opts=None, cluster=False):
+    def __init__(self, name, colname, opts=None, cluster=False, where=None):
         self.name = name
         self.colname = colname
         contents = colname
@@ -10,6 +10,8 @@ class BtreeIndex(object):
             contents += ' ' + opts
         self.definition = ('btree (%s)' % contents)
         self.cluster = cluster
+        # A predicate that makes this a partial index
+        self.where = where
 
 
 class StringIndex(BtreeIndex):

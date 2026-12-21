@@ -27,7 +27,8 @@ and step 4 is run in `indra_db/readonly_dumping/readonly_dumping.py`.
 5. The ingestion files are then used to create the readonly database.
 6. Dump a restore file from the readonly database and upload it to S3.
 7. Create a new readonly database on AWS RDS (manual step).
-8. Restore the readonly database from the restore file on S3 (manual).
+8. Restore the readonly database from the restore file on S3 (manual), then
+   apply the database settings in step 6 of `rds_restore.sh`.
 9. Transfer services to the new readonly database (manual).
 
 ## Setup and prerequisites

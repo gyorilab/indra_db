@@ -62,3 +62,22 @@ if [[ $? -ne 0 ]]; then
 fi
 
 echo "[$(date)] Dump file restored successfully into 'indradb_readonly_test'."
+
+# Step 6: Set query planner and I/O settings for the database. Lookups by
+# agent read many scattered heap pages, which is fast only with prefetching
+# (effective_io_concurrency) in a bitmap heap scan. The planner picks a bitmap
+# heap scan when it knows how many rows an agent has, which needs statistics
+# on more than the default 100 most common agent IDs.
+echo "[$(date)] Applying database settings..."
+for sql in \
+    "ALTER DATABASE indradb_readonly_test SET effective_io_concurrency = 128;" \
+    "ALTER DATABASE indradb_readonly_test SET work_mem = '64MB';"; do
+    PGPASSWORD=testpassword psql -h $RDS_ENDPOINT -U masteruser -d postgres -p 5432 \
+        -c "$sql"
+done
+for table in name_meta other_meta; do
+    PGPASSWORD=testpassword psql -h $RDS_ENDPOINT -U masteruser \
+        -d indradb_readonly_test -p 5432 \
+        -c "ALTER TABLE readonly.$table ALTER COLUMN db_id SET STATISTICS 10000;" \
+        -c "ANALYZE readonly.$table (db_id);"
+done

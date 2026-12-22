@@ -53,8 +53,14 @@ def insert_raw_agents(db, batch_id, stmts=None, verbose=False,
         stmt_dict = {s.uuid: s for s in stmts}
 
     cur = db.get_copy_cursor()
-    cur.execute(f'SELECT id, {s_col} FROM raw_statements WHERE batch_id=%s',
-                (batch_id,))
+    if stmt_dict is None:
+        cur.execute(f'SELECT id, {s_col} FROM raw_statements WHERE batch_id=%s',
+                    (batch_id,))
+    else:
+        # Use the UUID index when the statements are already available.
+        cur.execute('SELECT id, uuid FROM raw_statements '
+                    'WHERE uuid = ANY(%s::varchar[]) AND batch_id=%s',
+                    (list(stmt_dict), batch_id))
     if verbose:
         num_stmts = cur.rowcount
         print("Loading raw agents:", end='', flush=True)

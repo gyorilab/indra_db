@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 from indra_db.cli.reading import BulkAwsReadingManager
 from indra_db.reading.read_db import DatabaseReader, DatabaseReadingData
 from indra_db.reading.submitter import DbReadingSubmitter
+from indra_db.util.insert import insert_raw_agents
 
 
 class FakeReading:
@@ -109,3 +110,18 @@ def test_all_retry_shards_keep_read_mode():
 
     assert first[7:9] == second[7:9] == ['all', 'all']
     assert submitter._get_extensions() == []
+
+
+def test_insert_raw_agents_uses_known_statement_uuids():
+    db = MagicMock()
+    cursor = db.get_copy_cursor.return_value
+    cursor.fetchmany.side_effect = [[(1, 'stmt-uuid')], []]
+    stmt = SimpleNamespace(uuid='stmt-uuid')
+
+    with patch('indra_db.util.insert.extract_agent_data',
+               return_value=([], [], [])) as extract:
+        insert_raw_agents(db, 123, [stmt])
+
+    assert 'uuid = ANY' in cursor.execute.call_args.args[0]
+    assert cursor.execute.call_args.args[1] == (['stmt-uuid'], 123)
+    extract.assert_called_once_with(stmt, 1)

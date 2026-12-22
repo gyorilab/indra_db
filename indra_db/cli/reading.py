@@ -143,6 +143,20 @@ class BulkReadingManager(ReadingManager):
             )
         return constrains
 
+    @staticmethod
+    def _get_unread_constraint(db, reader_name):
+        from indra_reading.readers import get_reader_class
+
+        reader_version = get_reader_class(reader_name).get_version()[:20]
+        successful_reading = db.session.query(db.Reading.id).filter(
+            db.Reading.text_content_id == db.TextContent.id,
+            db.Reading.reader == reader_name,
+            db.Reading.reader_version == reader_version,
+            db.Reading.bytes.isnot(None),
+            db.Reading.bytes != b''
+        ).exists()
+        return ~successful_reading
+
     @ReadingManager._run_all_readers
     def read_all(self, db, reader_name):
         """Read everything available on the database."""
@@ -152,7 +166,9 @@ class BulkReadingManager(ReadingManager):
 
         tcid_q = db.filter_query(db.TextContent.id, *constraints)
         if self.only_unread:
-            tcid_q = tcid_q.except_(db.filter_query(db.Reading.text_content_id))
+            tcid_q = tcid_q.filter(
+                self._get_unread_constraint(db, reader_name)
+            )
         tcids = {tcid for tcid, in tcid_q.all()}
         if not tcids:
             logger.info("Nothing found to read with %s." % reader_name)
@@ -166,8 +182,6 @@ class BulkReadingManager(ReadingManager):
     @ReadingManager._run_all_readers
     def read_new(self, db, reader_name):
         """Update the readings and raw statements in the database."""
-        from indra_reading.readers import get_reader_class
-
         self.end_datetime = self.until_datetime or self.run_datetime
         if self.since_datetime is not None:
             self.begin_datetime = self.since_datetime
@@ -195,14 +209,8 @@ class BulkReadingManager(ReadingManager):
             *constraints
             )
         if self.only_unread:
-            reader_class = get_reader_class(reader_name)
-            reader_version = reader_class.get_version()[:20]
-            tcid_q = tcid_q.except_(
-                db.filter_query(db.Reading.text_content_id,
-                                db.Reading.reader == reader_name,
-                                db.Reading.reader_version == reader_version,
-                                db.Reading.bytes.isnot(None),
-                                db.Reading.bytes != b'')
+            tcid_q = tcid_q.filter(
+                self._get_unread_constraint(db, reader_name)
             )
         tcids = {tcid for tcid, in tcid_q.all()}
         if not tcids:

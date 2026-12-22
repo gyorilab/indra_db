@@ -283,7 +283,7 @@ class BulkAwsReadingManager(BulkReadingManager):
         from indra_db.reading.submitter import DbReadingSubmitter
 
         ids_per_job = self.ids_per_job[reader_name.lower()]
-        if ids_per_job is not None and len(tcids)/ids_per_job >= 1000:
+        if ids_per_job is not None and len(tcids)/ids_per_job >= 2000:
             raise ReadingUpdateError("Too many id's for one submission. "
                                      "Break it up and do it manually.")
 

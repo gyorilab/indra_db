@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 
 from indra_db.cli.reading import BulkAwsReadingManager
 from indra_db.reading.read_db import DatabaseReader, DatabaseReadingData
+from indra_db.reading.submitter import DbReadingSubmitter
 
 
 class FakeReading:
@@ -93,3 +94,18 @@ def test_unread_retry_lookup_is_batched():
 
     assert db.filter_query.call_count == 2
     assert unread == set(range(10001)) - {1, 10000}
+
+
+def test_all_retry_shards_keep_read_mode():
+    submitter = object.__new__(DbReadingSubmitter)
+    submitter.job_base = 'test'
+    submitter.s3_base = 'test/'
+    submitter.batch_batch = None
+    submitter.options = {}
+    submitter.set_options(read_mode='all')
+
+    first = submitter._get_base('first', 0, 10)
+    second = submitter._get_base('second', 10, 20)
+
+    assert first[7:9] == second[7:9] == ['all', 'all']
+    assert submitter._get_extensions() == []

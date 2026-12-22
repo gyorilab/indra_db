@@ -79,8 +79,8 @@ class DbReadingSubmitter(ReadingSubmitter):
         return
 
     def _get_base(self, job_name, start_ix, end_ix):
-        read_mode = self.options.pop('read_mode', 'unread')
-        rslt_mode = self.options.pop('rslt_mode', 'all')
+        read_mode = self.options.get('read_mode', 'unread')
+        rslt_mode = self.options.get('rslt_mode', 'all')
 
         base = ['python3', '-m', 'indra_db.reading.read_db_aws',
                 self.job_base, job_name, self.s3_base]
@@ -93,7 +93,7 @@ class DbReadingSubmitter(ReadingSubmitter):
     def _get_extensions(self):
         extensions = []
         for key, val in self.options.items():
-            if val is not None:
+            if key not in ('read_mode', 'rslt_mode') and val is not None:
                 extensions.extend(['--' + key, val])
         return extensions
 

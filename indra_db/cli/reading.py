@@ -240,11 +240,11 @@ class BulkAwsReadingManager(BulkReadingManager):
         accounting purposes.
     """
     timeouts = {
-        'reach': 1200,
-        'sparser': 600,
+        'reach': 3600,
+        'sparser': 3600,
         'isi': 5400,
-        'trips': 1200,
-        'eidos': 2400,
+        'trips': 3600,
+        'eidos': 3600,
         'mti': 5400,
     }
 

@@ -48,6 +48,9 @@ def test_null_readings_are_not_stored():
 
     rows = db.copy_push.call_args.args[1]
     assert rows == [(2, 123, {'events': []})]
+    assert db.copy_push.call_args.kwargs == {
+        'constraint': 'reading-uniqueness'
+    }
 
 
 def test_null_readings_are_retried_once():

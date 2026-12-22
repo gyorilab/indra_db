@@ -424,7 +424,7 @@ class DatabaseReader(object):
                     (len(upload_list), len(self.new_readings)))
         if upload_list:
             args = ('reading', upload_list, DatabaseReadingData.get_cols())
-            db.copy_push(*args)
+            db.copy_push(*args, constraint='reading-uniqueness')
             gatherer.add('readings', len(upload_list))
 
         self.stops['dump_readings_db'] = datetime.utcnow()

@@ -36,20 +36,26 @@ class ReadingManager(object):
         Only read papers that have not been read (making the determination can
         be expensive).
     """
-    def __init__(self, reader_names, buffer_days=1, only_unread=False):
+    def __init__(self, reader_names, buffer_days=1, only_unread=False,
+                 since_datetime=None, until_datetime=None, dry_run=False,
+                 retry_null=False):
         self.reader_names = reader_names
         self.buffer = timedelta(days=buffer_days)
         self.run_datetime = None
         self.begin_datetime = None
         self.end_datetime = None
         self.only_unread = only_unread
+        self.since_datetime = since_datetime
+        self.until_datetime = until_datetime
+        self.dry_run = dry_run
+        self.retry_null = retry_null
         return
 
     @classmethod
     def _run_all_readers(cls, func):
         @wraps(func)
         def run_and_record_update(self, db, *args, **kwargs):
-            all_completed = False
+            all_completed = True
             for reader_name in self.reader_names:
                 self.run_datetime = datetime.utcnow()
                 done = func(self, db, reader_name, *args, **kwargs)
@@ -151,43 +157,63 @@ class BulkReadingManager(ReadingManager):
         if not tcids:
             logger.info("Nothing found to read with %s." % reader_name)
             return False
-        self._run_reading(db, tcids, reader_name)
-        return True
+        logger.info("Found %d text content entries for %s.",
+                    len(tcids), reader_name)
+        if self.dry_run:
+            return False
+        return self._run_reading(db, tcids, reader_name) is not False
 
     @ReadingManager._run_all_readers
     def read_new(self, db, reader_name):
         """Update the readings and raw statements in the database."""
         from indra_reading.readers import get_reader_class
 
-        self.end_datetime = self.run_datetime
-        latest_updatetime = self._get_latest_updatetime(db, reader_name)
-        if latest_updatetime is not None:
-            self.begin_datetime = latest_updatetime - self.buffer
+        self.end_datetime = self.until_datetime or self.run_datetime
+        if self.since_datetime is not None:
+            self.begin_datetime = self.since_datetime
         else:
-            raise ReadingUpdateError("There are no previous updates for %s. "
-                                     "Please run_all." % reader_name)
+            latest_updatetime = self._get_latest_updatetime(db, reader_name)
+            if latest_updatetime is not None:
+                self.begin_datetime = latest_updatetime - self.buffer
+            else:
+                raise ReadingUpdateError(
+                    "There are no previous updates for %s. Please provide "
+                    "--since or run_all." % reader_name
+                )
+
+        if self.begin_datetime >= self.end_datetime:
+            raise ReadingUpdateError(
+                "The reading start time must be earlier than the end time."
+            )
 
         constraints = self._get_constraints(db, reader_name)
 
         tcid_q = db.filter_query(
             db.TextContent.id,
             db.TextContent.insert_date > self.begin_datetime,
+            db.TextContent.insert_date <= self.end_datetime,
             *constraints
             )
         if self.only_unread:
             reader_class = get_reader_class(reader_name)
-            reader_version = reader_class.get_version()
+            reader_version = reader_class.get_version()[:20]
             tcid_q = tcid_q.except_(
                 db.filter_query(db.Reading.text_content_id,
                                 db.Reading.reader == reader_name,
-                                db.Reading.reader_version == reader_version)
+                                db.Reading.reader_version == reader_version,
+                                db.Reading.bytes.isnot(None),
+                                db.Reading.bytes != b'')
             )
         tcids = {tcid for tcid, in tcid_q.all()}
         if not tcids:
             logger.info("Nothing new to read with %s." % reader_name)
             return False
-        self._run_reading(db, tcids, reader_name)
-        return True
+        logger.info("Found %d unread text content entries for %s between %s "
+                    "and %s.", len(tcids), reader_name,
+                    self.begin_datetime, self.end_datetime)
+        if self.dry_run:
+            return False
+        return self._run_reading(db, tcids, reader_name) is not False
 
 
 class BulkAwsReadingManager(BulkReadingManager):
@@ -243,7 +269,8 @@ class BulkAwsReadingManager(BulkReadingManager):
             return None
         return self.reader_versions[reader_name]
 
-    def _run_reading(self, db, tcids, reader_name):
+    def _submit_reading(self, tcids, reader_name, suffix=None,
+                        read_mode='unread'):
         from indra_db.reading.submitter import DbReadingSubmitter
 
         ids_per_job = self.ids_per_job[reader_name.lower()]
@@ -256,6 +283,8 @@ class BulkAwsReadingManager(BulkReadingManager):
                     % (len(tcids), reader_name))
         group_name = '%s_reading' % reader_name.lower()
         basename = self.run_datetime.strftime('%Y%m%d_%H%M%S')
+        if suffix:
+            basename += '_' + suffix
         file_name = '{group_name}_{basename}.txt'.format(group_name=group_name,
                                                          basename=basename)
         with open(file_name, 'w') as f:
@@ -264,7 +293,9 @@ class BulkAwsReadingManager(BulkReadingManager):
         sub = DbReadingSubmitter(basename, [reader_name.lower()],
                                  project_name=self.project_name,
                                  group_name=group_name,
-                                 batch_batch=self.batch_batch.get(reader_name))
+                                 batch_batch=self.batch_batch.get(
+                                     reader_name.lower()))
+        sub.set_options(read_mode=read_mode)
         sub.submit_reading(file_name, 0, None,
                            self.ids_per_job[reader_name.lower()])
 
@@ -272,6 +303,22 @@ class BulkAwsReadingManager(BulkReadingManager):
         sub.watch_and_wait(poll_interval=30,
                            idle_log_timeout=self.timeouts[reader_name.lower()],
                            kill_on_timeout=True, stash_log_method='s3')
+        return sub
+
+    def _get_unread_tcids(self, db, tcids, reader_name, reader_version):
+        successful_q = db.filter_query(
+            db.Reading.text_content_id,
+            db.Reading.text_content_id.in_(tcids),
+            db.Reading.reader == reader_name,
+            db.Reading.reader_version == reader_version[:20],
+            db.Reading.bytes.isnot(None),
+            db.Reading.bytes != b''
+        )
+        successful_tcids = {tcid for tcid, in successful_q.all()}
+        return set(tcids) - successful_tcids
+
+    def _record_reader_versions(self, sub, reader_name):
+        """Record reader versions reported by one reading submission."""
 
         # Get the versions of the reader reader used in all the jobs, check for
         # consistancy and record the result (at least one result).
@@ -282,7 +329,7 @@ class BulkAwsReadingManager(BulkReadingManager):
             # latter, we shouldn't crash the reading monitor as a result.
             if rvs is None:
                 logger.warning("Reader version was not yet available.")
-                self.reader_versions[reader_name] = None
+                self.reader_versions.setdefault(reader_name, None)
                 continue
 
             # There should only be one reader per job.
@@ -299,7 +346,35 @@ class BulkAwsReadingManager(BulkReadingManager):
                                "versions: %s vs. %s"
                                % (self.reader_versions[reader_name],
                                   rvs[reader_name]))
-        return
+        return self.reader_versions.get(reader_name)
+
+    def _run_reading(self, db, tcids, reader_name):
+        sub = self._submit_reading(tcids, reader_name)
+        reader_version = self._record_reader_versions(sub, reader_name)
+
+        if self.retry_null and reader_version is not None:
+            retry_tcids = self._get_unread_tcids(
+                db, tcids, reader_name, reader_version
+            )
+            if retry_tcids:
+                logger.warning("Retrying %d null or missing readings for %s.",
+                               len(retry_tcids), reader_name)
+                retry_sub = self._submit_reading(
+                    retry_tcids, reader_name, suffix='retry_null',
+                    read_mode='all'
+                )
+                self._record_reader_versions(retry_sub, reader_name)
+                remaining_tcids = self._get_unread_tcids(
+                    db, retry_tcids, reader_name, reader_version
+                )
+                if remaining_tcids:
+                    logger.warning("%d readings for %s remain null or missing "
+                                   "after one retry.", len(remaining_tcids),
+                                   reader_name)
+                else:
+                    logger.info("All null or missing %s readings succeeded on "
+                                "retry.", reader_name)
+        return True
 
 
 class BulkLocalReadingManager(BulkReadingManager):
@@ -352,7 +427,18 @@ def reading():
 @click.option('--project-name', type=str,
               help="Set the project name to be different from the config "
                    "default.")
-def run(task, buffer, project_name):
+@click.option('--since', 'since_datetime', type=click.DateTime(formats=[
+                  '%Y-%m-%dT%H:%M:%S', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d']),
+              help='Only read content inserted after this UTC time.')
+@click.option('--until', 'until_datetime', type=click.DateTime(formats=[
+                  '%Y-%m-%dT%H:%M:%S', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d']),
+              help='Only read content inserted on or before this UTC time.')
+@click.option('--dry-run', is_flag=True,
+              help='Count candidate content without submitting reading jobs.')
+@click.option('--retry-null/--no-retry-null', default=True,
+              help='Retry null or missing readings once after each reader.')
+def run(task, buffer, project_name, since_datetime, until_datetime, dry_run,
+        retry_null):
     """Manage the the reading of text content on AWS.
 
     \b
@@ -366,7 +452,12 @@ def run(task, buffer, project_name):
     readers = ['SPARSER', 'REACH', 'EIDOS', 'TRIPS']
     bulk_manager = BulkAwsReadingManager(readers,
                                          buffer_days=buffer,
-                                         project_name=project_name)
+                                         project_name=project_name,
+                                         only_unread=True,
+                                         since_datetime=since_datetime,
+                                         until_datetime=until_datetime,
+                                         dry_run=dry_run,
+                                         retry_null=retry_null)
     if task == 'all':
         bulk_manager.read_all(db)
     elif task == 'new':
@@ -413,5 +504,3 @@ def show_list():
             for rn, lu in ReadingManager.get_latest_updates(db).items()]
     headers = ('Reader', 'Last Updated')
     print(tabulate.tabulate(rows, headers))
-
-

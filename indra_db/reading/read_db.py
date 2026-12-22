@@ -127,7 +127,7 @@ class DatabaseReadingData(ReadingData):
 
     def zip_content(self):
         """Compress the content, returning bytes."""
-        if not self.reading:
+        if self.reading is None:
             return b''
 
         if self.format == formats.JSON:
@@ -315,7 +315,9 @@ class DatabaseReader(object):
             tc_sub_q = tc_query.filter(
                 self._tc_rd_link,
                 self._db.Reading.reader == self.reader.name,
-                self._db.Reading.reader_version == rv[:20]
+                self._db.Reading.reader_version == rv[:20],
+                self._db.Reading.bytes.isnot(None),
+                self._db.Reading.bytes != b''
             )
 
             # Now let's exclude all of those.
@@ -372,6 +374,8 @@ class DatabaseReader(object):
                 db.Reading.reader == self.reader.name,
                 db.Reading.reader_version == self.reader.get_version()[:20],
                 db.Reading.text_content_id.in_(self.tcids),
+                db.Reading.bytes.isnot(None),
+                db.Reading.bytes != b'',
                 db.Reading.format != 'xdd'
             )
             for r in readings_query.yield_per(self.batch_size):
@@ -400,22 +404,27 @@ class DatabaseReader(object):
 
         # Make a list of data to copy, ensuring there are no conflicts.
         upload_list = []
+        null_readings = 0
         rd_dict = {}
         for rd in self.new_readings:
+            if rd.reading is None:
+                null_readings += 1
+                continue
             # If there were no conflicts, we can add this to the copy list.
             upload_list.append(rd.make_tuple(batch_id))
             rd_dict[(rd.tcid, rd.reader_class.name,
                      rd.reader_version[:20])] = rd
+
+        if null_readings:
+            logger.warning("Not storing %d null readings so they remain "
+                           "eligible for retry.", null_readings)
 
         # Copy into the database.
         logger.info("Adding %d/%d reading entries to the database." %
                     (len(upload_list), len(self.new_readings)))
         if upload_list:
             args = ('reading', upload_list, DatabaseReadingData.get_cols())
-            if self.reading_mode == 'all':
-                db.copy_push(*args)
-            else:
-                db.copy(*args)
+            db.copy_push(*args)
             gatherer.add('readings', len(upload_list))
 
         self.stops['dump_readings_db'] = datetime.utcnow()

@@ -315,15 +315,21 @@ class BulkAwsReadingManager(BulkReadingManager):
         return sub
 
     def _get_unread_tcids(self, db, tcids, reader_name, reader_version):
-        successful_q = db.filter_query(
-            db.Reading.text_content_id,
-            db.Reading.text_content_id.in_(tcids),
-            db.Reading.reader == reader_name,
-            db.Reading.reader_version == reader_version[:20],
-            db.Reading.bytes.isnot(None),
-            db.Reading.bytes != b''
-        )
-        successful_tcids = {tcid for tcid, in successful_q.all()}
+        successful_tcids = set()
+        tcid_list = list(tcids)
+        for start in range(0, len(tcid_list), 10000):
+            tcid_batch = tcid_list[start:start + 10000]
+            successful_q = db.filter_query(
+                db.Reading.text_content_id,
+                db.Reading.text_content_id.in_(tcid_batch),
+                db.Reading.reader == reader_name,
+                db.Reading.reader_version == reader_version[:20],
+                db.Reading.bytes.isnot(None),
+                db.Reading.bytes != b''
+            )
+            successful_tcids.update(
+                tcid for tcid, in successful_q.all()
+            )
         return set(tcids) - successful_tcids
 
     def _record_reader_versions(self, sub, reader_name):

@@ -73,3 +73,20 @@ def test_null_readings_are_retried_once():
         'suffix': 'retry_null',
         'read_mode': 'all'
     }
+
+
+def test_unread_retry_lookup_is_batched():
+    manager = BulkAwsReadingManager(['SPARSER'], retry_null=True)
+    db = MagicMock()
+    first_query = MagicMock()
+    first_query.all.return_value = [(1,)]
+    second_query = MagicMock()
+    second_query.all.return_value = [(10000,)]
+    db.filter_query.side_effect = [first_query, second_query]
+
+    unread = manager._get_unread_tcids(
+        db, set(range(10001)), 'SPARSER', 'test-version'
+    )
+
+    assert db.filter_query.call_count == 2
+    assert unread == set(range(10001)) - {1, 10000}

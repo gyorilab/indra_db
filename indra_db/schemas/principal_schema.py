@@ -1015,7 +1015,9 @@ class PrincipalSchema(Schema):
             name = Column(String(250), nullable=False)
             load_date = Column(DateTime, default=func.now())
             __table_args__ = (
-                UniqueConstraint('source', 'name', name='source-name'),
+                UniqueConstraint(
+                    'source', 'name', name='source_file_source_name_key'
+                    ),
             )
         return SourceFile
 

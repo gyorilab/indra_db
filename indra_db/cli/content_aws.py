@@ -820,7 +820,10 @@ class PMC(_NihAwsManager):
         source_files = {
             (source, label[0]) for label in batch['labels']
             }
-        db.copy('source_file', source_files, ('source', 'name'))
+        db.copy_lazy(
+            'source_file', source_files, ('source', 'name'),
+            constraint='source_file_source_name_key'
+            )
 
         batch['labels'].clear()
         batch['trs'].clear()

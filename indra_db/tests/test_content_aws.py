@@ -180,8 +180,8 @@ def test_flush_source_batch_uses_bulk_copy(tmp_path):
         def __init__(self):
             self.copies = []
 
-        def copy(self, table, data, cols):
-            self.copies.append((table, data, cols))
+        def copy_lazy(self, table, data, cols, constraint=None):
+            self.copies.append((table, data, cols, constraint))
 
     db = FakeDb()
     pmc.upload_batch_for_source = (
@@ -204,8 +204,9 @@ def test_flush_source_batch_uses_bulk_copy(tmp_path):
             {
                 ("pmc_oa", "PMC1.1/PMC1.1.xml"),
                 ("pmc_oa", "PMC2.1/PMC2.1.xml"),
-                },
+            },
             ("source", "name"),
+            "source_file_source_name_key",
             )
         ]
     assert batch == {"labels": [], "trs": [], "tcs": []}

@@ -145,13 +145,14 @@ class BulkReadingManager(ReadingManager):
 
     @staticmethod
     def _get_unread_constraint(db, reader_name):
-        from indra_reading.readers import get_reader_class
-
-        reader_version = get_reader_class(reader_name).get_version()[:20]
+        # The coordinator image does not contain every reader runtime (for
+        # example, EIDOSPATH is only set in the Eidos reading image).  For a
+        # content update, "unread" means that this reader has no successful
+        # result for the content, regardless of the reader version.  The child
+        # reading job still uses its own current version when it runs.
         successful_reading = db.session.query(db.Reading.id).filter(
             db.Reading.text_content_id == db.TextContent.id,
             db.Reading.reader == reader_name,
-            db.Reading.reader_version == reader_version,
             db.Reading.bytes.isnot(None),
             db.Reading.bytes != b''
         ).exists()

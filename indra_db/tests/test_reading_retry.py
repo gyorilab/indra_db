@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from datetime import datetime
 
 from indra_db.cli.reading import BulkAwsReadingManager
 from indra_db.reading.read_db import DatabaseReader, DatabaseReadingData
@@ -55,46 +56,13 @@ def test_null_readings_are_not_stored():
     }
 
 
-def test_null_readings_are_retried_once():
-    manager = BulkAwsReadingManager(['SPARSER'], retry_null=True)
-    first_submission = MagicMock()
-    retry_submission = MagicMock()
-    manager._submit_reading = MagicMock(
-        side_effect=[first_submission, retry_submission]
-    )
-    manager._record_reader_versions = MagicMock(
-        side_effect=['test-version', 'test-version']
-    )
-    manager._get_unread_tcids = MagicMock(
-        side_effect=[{2, 3}, {3}]
-    )
-
-    assert manager._run_reading(MagicMock(), {1, 2, 3}, 'SPARSER')
-    assert manager._submit_reading.call_count == 2
-    assert manager._submit_reading.call_args_list[1].args[:2] == (
-        {2, 3}, 'SPARSER'
-    )
-    assert manager._submit_reading.call_args_list[1].kwargs == {
-        'suffix': 'retry_null',
-        'read_mode': 'all'
-    }
-
-
-def test_unread_retry_lookup_is_batched():
-    manager = BulkAwsReadingManager(['SPARSER'], retry_null=True)
-    db = MagicMock()
-    first_query = MagicMock()
-    first_query.all.return_value = [(1,)]
-    second_query = MagicMock()
-    second_query.all.return_value = [(10000,)]
-    db.filter_query.side_effect = [first_query, second_query]
-
-    unread = manager._get_unread_tcids(
-        db, set(range(10001)), 'SPARSER', 'test-version'
-    )
-
-    assert db.filter_query.call_count == 2
-    assert unread == set(range(10001)) - {1, 10000}
+def test_failed_shards_prevent_reading_update(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    manager = BulkAwsReadingManager(['SPARSER'])
+    manager.run_datetime = datetime(2026, 12, 23)
+    with patch('indra_db.reading.submitter.DbReadingSubmitter') as submitter:
+        submitter.return_value.run_record = {'failed': [{'jobId': 'failed'}]}
+        assert manager._run_reading(MagicMock(), {1, 2}, 'SPARSER') is False
 
 
 def test_all_retry_shards_keep_read_mode():

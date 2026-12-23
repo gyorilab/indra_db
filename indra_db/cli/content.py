@@ -1995,7 +1995,7 @@ def content():
 @content.command()
 @click.argument("task", type=click.Choice(["upload", "update"]))
 @click.argument("sources", nargs=-1,
-                type=click.Choice(["pubmed", "pmc_oa", "manuscripts"]),
+                type=click.Choice(["pubmed", "pmc"]),
                 required=False)
 @click.option('-c', '--continuing', is_flag=True,
               help=('Continue uploading or updating, picking up where you left '
@@ -2010,12 +2010,13 @@ def run(task, sources, continuing, debug):
      - upload: use if the knowledge bases have not yet been added.
      - update: if they have been added, but need to be updated.
 
-    The currently available sources are "pubmed", "pmc_oa", and "manuscripts".
+    The currently available sources are "pubmed" and "pmc".
     """
     # Import what is needed.
     from indra_db.util import get_db
+    from .content_aws import PMC
 
-    content_managers = [Pubmed, PmcOA, Manuscripts]
+    content_managers = [Pubmed, PMC]
     db = get_db('primary')
 
     # Set the debug level.

@@ -49,7 +49,7 @@ class ReadingManager(object):
     def _run_all_readers(cls, func):
         @wraps(func)
         def run_and_record_update(self, db, *args, **kwargs):
-            all_completed = False
+            all_completed = True
             for reader_name in self.reader_names:
                 self.run_datetime = datetime.utcnow()
                 done = func(self, db, reader_name, *args, **kwargs)
@@ -151,8 +151,7 @@ class BulkReadingManager(ReadingManager):
         if not tcids:
             logger.info("Nothing found to read with %s." % reader_name)
             return False
-        self._run_reading(db, tcids, reader_name)
-        return True
+        return self._run_reading(db, tcids, reader_name) is not False
 
     @ReadingManager._run_all_readers
     def read_new(self, db, reader_name):
@@ -172,6 +171,7 @@ class BulkReadingManager(ReadingManager):
         tcid_q = db.filter_query(
             db.TextContent.id,
             db.TextContent.insert_date > self.begin_datetime,
+            db.TextContent.insert_date <= self.end_datetime,
             *constraints
             )
         if self.only_unread:
@@ -186,8 +186,7 @@ class BulkReadingManager(ReadingManager):
         if not tcids:
             logger.info("Nothing new to read with %s." % reader_name)
             return False
-        self._run_reading(db, tcids, reader_name)
-        return True
+        return self._run_reading(db, tcids, reader_name) is not False
 
 
 class BulkAwsReadingManager(BulkReadingManager):
@@ -205,11 +204,11 @@ class BulkAwsReadingManager(BulkReadingManager):
         accounting purposes.
     """
     timeouts = {
-        'reach': 1200,
-        'sparser': 600,
+        'reach': 3600,
+        'sparser': 3600,
         'isi': 5400,
-        'trips': 1200,
-        'eidos': 2400,
+        'trips': 3600,
+        'eidos': 3600,
         'mti': 5400,
     }
 
@@ -264,7 +263,8 @@ class BulkAwsReadingManager(BulkReadingManager):
         sub = DbReadingSubmitter(basename, [reader_name.lower()],
                                  project_name=self.project_name,
                                  group_name=group_name,
-                                 batch_batch=self.batch_batch.get(reader_name))
+                                 batch_batch=self.batch_batch.get(
+                                     reader_name.lower()))
         sub.submit_reading(file_name, 0, None,
                            self.ids_per_job[reader_name.lower()])
 
@@ -272,6 +272,10 @@ class BulkAwsReadingManager(BulkReadingManager):
         sub.watch_and_wait(poll_interval=30,
                            idle_log_timeout=self.timeouts[reader_name.lower()],
                            kill_on_timeout=True, stash_log_method='s3')
+        if sub.run_record.get('failed'):
+            logger.error("%d jobs failed for %s. The update date will not "
+                         "advance.", len(sub.run_record['failed']), reader_name)
+            return False
 
         # Get the versions of the reader reader used in all the jobs, check for
         # consistancy and record the result (at least one result).
@@ -282,7 +286,7 @@ class BulkAwsReadingManager(BulkReadingManager):
             # latter, we shouldn't crash the reading monitor as a result.
             if rvs is None:
                 logger.warning("Reader version was not yet available.")
-                self.reader_versions[reader_name] = None
+                self.reader_versions.setdefault(reader_name, None)
                 continue
 
             # There should only be one reader per job.
@@ -299,7 +303,7 @@ class BulkAwsReadingManager(BulkReadingManager):
                                "versions: %s vs. %s"
                                % (self.reader_versions[reader_name],
                                   rvs[reader_name]))
-        return
+        return True
 
 
 class BulkLocalReadingManager(BulkReadingManager):
@@ -413,5 +417,3 @@ def show_list():
             for rn, lu in ReadingManager.get_latest_updates(db).items()]
     headers = ('Reader', 'Last Updated')
     print(tabulate.tabulate(rows, headers))
-
-

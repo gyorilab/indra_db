@@ -3,6 +3,9 @@ FROM ${AWS_ACCOUNT_ID}.dkr.ecr.us-east-1.amazonaws.com/indra:latest
 
 ARG BUILD_BRANCH
 ARG INDRA_BRANCH
+ARG INDRA_DB_REPO=https://github.com/gyorilab/indra_db.git
+ARG INDRA_READING_REPO=https://github.com/gyorilab/indra_reading.git
+ARG INDRA_READING_BRANCH=master
 
 ENV DIRPATH /sw
 ENV PYTHONPATH "$PYTHONPATH:${DIRPATH}/covid-19"
@@ -12,6 +15,13 @@ RUN cd indra && \
     git fetch --all && \
     git checkout $INDRA_BRANCH && \
     echo "INDRA_BRANCH=" $INDRA_BRANCH && \
+    pip install -e . -U
+
+RUN cd indra_reading && \
+    git remote add build $INDRA_READING_REPO && \
+    git fetch build $INDRA_READING_BRANCH && \
+    git checkout FETCH_HEAD && \
+    echo "INDRA_READING_BRANCH=" $INDRA_READING_BRANCH && \
     pip install -e . -U
 
 # Install libpq5 and some other necessities.
@@ -45,7 +55,7 @@ RUN pip install "sqlalchemy<1.4"
 RUN pip install bs4
 
 # Install indra_db
-RUN git clone https://github.com/gyorilab/indra_db.git && \
+RUN git clone $INDRA_DB_REPO && \
     cd indra_db && \
     pip install -e .[all] && \
     pip list && \
@@ -54,4 +64,3 @@ RUN git clone https://github.com/gyorilab/indra_db.git && \
     echo "BUILD_BRANCH =" $BUILD_BRANCH && \
     git branch && \
     echo "[indra]" > /root/.config/indra/config.ini
-

@@ -16,9 +16,6 @@ from indra.util import UnicodeXMLTreeBuilder as UTB
 
 from indra_db.databases import texttypes, formats
 from indra_db.util.data_gatherer import DataGatherer, DGContext
-from sqlalchemy import exists, and_
-from sqlalchemy.orm import aliased
-
 from .content import ContentManager
 import json
 import boto3
@@ -326,6 +323,33 @@ class _NihAwsClient(object):
         return {pmcid: article_prefix
                 for pmcid, (_, article_prefix) in latest.items()}
 
+    def get_article_versions_from_inventory(self, skip_pmcids=None):
+        """Get all article versions, grouped by PMCID.
+
+        Parameters
+        ----------
+        skip_pmcids : Optional[set[str]]
+            PMCIDs that should not be included in the result.
+
+        Returns
+        -------
+        dict
+            A dictionary from PMCID to a list of tuples containing the version,
+            article prefix, and metadata key.
+        """
+        if skip_pmcids is None:
+            skip_pmcids = set()
+
+        article_versions = {}
+        for pmcid, version, article_prefix, metadata_key in \
+                self.iter_article_versions_from_inventory():
+            if pmcid in skip_pmcids:
+                continue
+            article_versions.setdefault(pmcid, []).append(
+                (version, article_prefix, metadata_key)
+                )
+        return article_versions
+
     def get_xml_key(self, article_prefix):
         """Get XML key from article prefix."""
         article_prefix = article_prefix.rstrip('/')
@@ -503,7 +527,23 @@ class PMC(_NihAwsManager):
              .filter(db.TextRef.pmcid_in(arc_pmcid_list)))
         existing_tc_meta = q.all()
 
-        pmcid_trid_dict = {pmcid: trid for pmcid, trid, _ in existing_tc_meta}
+        pmcid_trids = {}
+        for pmcid, trid, _ in existing_tc_meta:
+            pmcid_trids.setdefault(pmcid, set()).add(trid)
+        pmcid_trid_dict = {
+            pmcid: next(iter(trids))
+            for pmcid, trids in pmcid_trids.items()
+            if len(trids) == 1
+            }
+        ambiguous_pmcids = {
+            pmcid for pmcid, trids in pmcid_trids.items()
+            if len(trids) > 1
+            }
+        if ambiguous_pmcids:
+            logger.warning(
+                "Skipping content for %d PMCIDs attached to multiple "
+                "TextRefs.", len(ambiguous_pmcids)
+                )
 
         existing_tc_records = [
             (trid, self.my_source, formats.XML, text_type)
@@ -535,25 +575,17 @@ class PMC(_NihAwsManager):
         tr_data_set = {tuple([entry[id_type] for id_type in self.tr_cols])
                        for entry in tr_data}
 
-        filtered_tr_records, flawed_tr_records, updated_id_map = \
+        filtered_tr_records, _, _ = \
             self.filter_text_refs(db, tr_data_set,
                                   primary_id_types=primary_id_types)
-        pmcids_to_skip = {rec[primary_id_types.index('pmcid')]
-                          for cause, rec in flawed_tr_records
-                          if cause in ['pmcid', 'over_match_input',
-                                       'over_match_db']}
-        if len(pmcids_to_skip) != 0:
-            mod_tc_data = [
-                tc for tc in tc_data if tc['pmcid'] not in pmcids_to_skip
-                ]
-        else:
-            mod_tc_data = tc_data
-
         logger.info('Adding %d new text refs...' % len(filtered_tr_records))
         self.upload_text_refs(db, filtered_tr_records)
         gatherer.add('refs', len(filtered_tr_records))
 
-        filtered_tc_records = self.filter_text_content(db, mod_tc_data)
+        # A record may over-match on PMID/DOI while still having one exact
+        # PMCID TextRef. Let filter_text_content resolve content by PMCID
+        # instead of dropping every TextRef-review record up front.
+        filtered_tc_records = self.filter_text_content(db, tc_data)
 
         logger.info('Adding %d more text content entries...' %
                     len(filtered_tc_records))
@@ -624,56 +656,61 @@ class PMC(_NihAwsManager):
             }
         return tr_datum, tc_datum
 
-    def get_latest_metadata_keys(self):
-        """Get latest metadata JSON key for each PMCID.
+    def _iter_metadata_candidates(self, article_versions):
+        """Iterate over metadata candidates, newest first for each source."""
+        for versions in article_versions.values():
+            candidates = {source: [] for source in self.content_sources}
+            for version, _, metadata_key in versions:
+                try:
+                    metadata = self.aws.get_json(metadata_key)
+                except Exception as err:
+                    logger.warning("Could not load metadata %s: %s",
+                                   metadata_key, err)
+                    continue
 
-        Returns
-        -------
-        dict
-            A dictionary from PMCID to metadata key.
-        """
-        latest_prefixes = self.aws.get_latest_article_prefixes()
-        return {pmcid: self.aws.get_metadata_key(article_prefix)
-                for pmcid, article_prefix in latest_prefixes.items()}
+                source = self.get_source_from_metadata(metadata)
+                if source is not None:
+                    candidates[source].append(
+                        (version, metadata_key, metadata)
+                        )
 
-    def iter_metadata(self, pmcid_set=None):
-        """Iterate over latest metadata JSON objects.
+            for source in self.content_sources:
+                if candidates[source]:
+                    yield source, sorted(
+                        candidates[source], key=lambda item: item[0],
+                        reverse=True
+                        )
+
+    def iter_metadata(self, article_versions):
+        """Iterate over one metadata JSON object per PMCID and source.
 
         Parameters
         ----------
-        pmcid_set : Optional[set[str]]
-            If given, only metadata for these PMCIDs will be returned.
+        article_versions : dict
+            A dictionary from PMCID to article version tuples, as returned by
+            :meth:`_NihAwsClient.get_article_versions_from_inventory`.
 
         Yields
         ------
+        source : str
+            The database source name, e.g., ``pmc_oa`` or ``manuscripts``.
         metadata_key : str
             The S3 key for the metadata JSON.
         metadata : dict
             The parsed metadata JSON.
         """
-        latest_metadata_keys = self.get_latest_metadata_keys()
+        for source, candidates in self._iter_metadata_candidates(
+                article_versions):
+            _, metadata_key, metadata = candidates[0]
+            yield source, metadata_key, metadata
 
-        for pmcid, metadata_key in latest_metadata_keys.items():
-            if pmcid_set is not None and pmcid not in pmcid_set:
-                continue
-
-            try:
-                metadata = self.aws.get_json(metadata_key)
-            except Exception as err:
-                logger.warning("Could not load metadata %s: %s",
-                               metadata_key, err)
-                continue
-
-            yield metadata_key, metadata
-
-    def iter_xmls(self, pmcid_set=None):
+    def iter_xmls(self, article_versions):
         """Iterate over the xmls in the AWS bucket.
 
         Parameters
         ----------
-        pmcid_set : Optional[set[str]]
-            A set of PMCIDs whose content you want returned. If None, all
-            latest PMC article versions found in inventory will be considered.
+        article_versions : dict
+            A dictionary from PMCID to article version tuples.
 
         Yields
         ------
@@ -689,37 +726,34 @@ class PMC(_NihAwsManager):
         metadata : dict
             The parsed AWS metadata JSON.
         """
-        for idx, (metadata_key, metadata) in enumerate(
-                self.iter_metadata(pmcid_set=pmcid_set)):
+        for idx, (source, candidates) in enumerate(
+                self._iter_metadata_candidates(article_versions)):
+            for _, metadata_key, metadata in candidates:
+                xml_url = metadata.get('xml_url')
+                if xml_url:
+                    xml_key = self.aws._clean_key(xml_url)
+                else:
+                    article_prefix = '%s.%s' % (metadata['pmcid'],
+                                                metadata['version'])
+                    xml_key = self.aws.get_xml_key(article_prefix)
 
-            source = self.get_source_from_metadata(metadata)
-            if source is None:
-                continue
+                try:
+                    xml_str = self.aws.get_file(xml_key)
+                except Exception as err:
+                    logger.warning("Could not download XML %s from %s: %s",
+                                   xml_key, metadata_key, err)
+                    continue
 
-            xml_url = metadata.get('xml_url')
-            if xml_url:
-                xml_key = self.aws._clean_key(xml_url)
-            else:
-                article_prefix = '%s.%s' % (metadata['pmcid'],
-                                            metadata['version'])
-                xml_key = self.aws.get_xml_key(article_prefix)
+                yield (xml_key, idx, 0), source, xml_key, xml_str, metadata
+                break
 
-            try:
-                xml_str = self.aws.get_file(xml_key)
-            except Exception as err:
-                logger.warning("Could not download XML %s from %s: %s",
-                               xml_key, metadata_key, err)
-                continue
-
-            yield (xml_key, idx, 0), source, xml_key, xml_str, metadata
-
-    def iter_contents(self, pmcid_set=None):
+    def iter_contents(self, article_versions):
         """Iterate over the files in AWS, yielding ref and content data.
 
         Parameters
         ----------
-        pmcid_set : Optional[set[str]]
-            A set of PMCIDs whose content you want returned.
+        article_versions : dict
+            A dictionary from PMCID to article version tuples.
 
         Yields
         ------
@@ -733,7 +767,7 @@ class PMC(_NihAwsManager):
         text_content_dict : dict
             A dictionary containing the text content information.
         """
-        xml_iter = self.iter_xmls(pmcid_set=pmcid_set)
+        xml_iter = self.iter_xmls(article_versions)
         for label, source, file_name, xml_str, metadata in xml_iter:
             logger.info(f"Getting data from {file_name}")
             res = self.get_data_from_xml_str(xml_str, file_name,
@@ -744,17 +778,17 @@ class PMC(_NihAwsManager):
             logger.info(f"Yielding ref and content for {file_name}.")
             yield label, source, tr, tc
 
-    def upload_xmls(self, db, pmcid_set=None, batch_size=10000):
+    def upload_xmls(self, db, article_versions, batch_size=500):
         """Do the grunt work of downloading and processing XMLs from AWS.
 
         Parameters
         ----------
         db : :py:class:`PrincipalDatabaseManager <indra_db.databases.PrincipalDatabaseManager>`
             A handle to the principal database.
-        pmcid_set : set[str]
-            A set of PMC Ids to include.
+        article_versions : dict
+            A dictionary from PMCID to article version tuples.
         batch_size : Optional[int]
-            Default is 10,000. The number of pieces of content to submit to the
+            Default is 500. The number of pieces of content to submit to the
             database at a time.
         """
         source_batches = {
@@ -762,7 +796,7 @@ class PMC(_NihAwsManager):
             for source in self.content_sources
             }
 
-        for label, source, tr, tc in self.iter_contents(pmcid_set=pmcid_set):
+        for label, source, tr, tc in self.iter_contents(article_versions):
             batch = source_batches[source]
             batch['labels'].append(label)
             batch['trs'].append(tr)
@@ -783,83 +817,57 @@ class PMC(_NihAwsManager):
                     len(batch['trs']), source)
 
         self.upload_batch_for_source(db, source, batch['trs'], batch['tcs'])
-
-        for label in batch['labels']:
-            xml_key = label[0]
-            sf_list = db.select_all(
-                db.SourceFile,
-                db.SourceFile.source == source,
-                db.SourceFile.name == xml_key
-                )
-            if not sf_list:
-                db.insert('source_file', source=source, name=xml_key)
+        source_files = {
+            (source, label[0]) for label in batch['labels']
+            }
+        db.copy_lazy(
+            'source_file', source_files, ('source', 'name'),
+            constraint='source_file_source_name_key'
+            )
 
         batch['labels'].clear()
         batch['trs'].clear()
         batch['tcs'].clear()
         return
 
-    def find_all_pmcids_need_update(self, db, scope=None):
-        """Find PMC IDs available from AWS that are not in the DB.
+    def find_all_pmcids_need_update(self, db):
+        """Find article versions for PMC IDs that are not in the DB.
 
         Parameters
         ----------
         db : DatabaseManager
-        scope : Optional[str]
-            The value is either None (default) to return PMC IDs not present
-            at all for PMC sources or "fulltext" to return PMC IDs that
-            EXIST but only have ABSTRACT, i.e. are still missing FULLTEXT.
         """
-        logger.info("Getting list of PMC content available.")
-        aws_pmcid_set = set(self.aws.get_latest_article_prefixes().keys())
-
-        if scope == "fulltext":
-            tc_full = aliased(db.TextContent)
-
-            pmcids_needing_fulltext = {
-                pmcid for (pmcid,) in (
-                    db.session.query(db.TextRef.pmcid)
-                    .filter(
-                        db.TextRef.pmcid.isnot(None),
-                        ~exists().where(
-                            and_(
-                                tc_full.text_ref_id == db.TextRef.id,
-                                tc_full.text_type == texttypes.FULLTEXT
-                            )
-                        )
-                    )
-                )
-            }
-
-            load_pmcid_set = aws_pmcid_set & pmcids_needing_fulltext
-            logger.info("Need FULLTEXT for %d PMCIDs.",
-                        len(load_pmcid_set))
-
-        else:
-            logger.info("Getting a list of text refs that already correspond "
-                        "to PMC content.")
-            tr_list = db.select_all(
-                db.TextRef,
+        logger.info("Getting a list of text refs that already correspond "
+                    "to PMC content.")
+        # A PMCID with only a PubMed TextRef/abstract is intentionally absent
+        # here, so it is treated as new PMC full-text content.
+        pmcid_rows = (
+            db.session.query(db.TextRef.pmcid)
+            .filter(
                 db.TextRef.id == db.TextContent.text_ref_id,
                 db.TextContent.source.in_(self.content_sources)
                 )
-            existing_pmcids = {tr.pmcid for tr in tr_list}
-            load_pmcid_set = aws_pmcid_set - existing_pmcids
+            .yield_per(100000)
+            )
+        existing_pmcids = {pmcid for pmcid, in pmcid_rows}
 
-            logger.info("There are %d PMC articles to load."
-                        % (len(load_pmcid_set)))
-
-        return load_pmcid_set
+        logger.info("Getting list of new PMC content available.")
+        article_versions = self.aws.get_article_versions_from_inventory(
+            skip_pmcids=existing_pmcids
+            )
+        logger.info("There are %d PMC articles to load.",
+                    len(article_versions))
+        return article_versions
 
     @ContentManager._record_for_review
     @DGContext.wrap(gatherer, 'pmc')
     def update(self, db):
         """Update the contents of the database with the latest PMC articles."""
         logger.info("Finding all the PMC IDs that need to be updated.")
-        load_pmcid_set = self.find_all_pmcids_need_update(db)
+        article_versions = self.find_all_pmcids_need_update(db)
 
         logger.info("Beginning to upload XMLs from AWS.")
-        self.upload_xmls(db, pmcid_set=load_pmcid_set)
+        self.upload_xmls(db, article_versions)
         return True
 
     @ContentManager._record_for_review
@@ -884,7 +892,7 @@ class PMC(_NihAwsManager):
             for some reason, often because the upload was already completed
             at some earlier time.
         """
-        pmcid_set = None
+        article_versions = self.aws.get_article_versions_from_inventory()
 
         if continuing:
             sf_list = db.select_all(
@@ -893,15 +901,22 @@ class PMC(_NihAwsManager):
                 )
             processed_xml_keys = {sf.name for sf in sf_list}
 
-            latest_prefixes = self.aws.get_latest_article_prefixes()
-            pmcid_set = {
-                pmcid for pmcid, article_prefix in latest_prefixes.items()
-                if self.aws.get_xml_key(article_prefix) not in processed_xml_keys
+            article_versions = {
+                pmcid: [
+                    article_version for article_version in versions
+                    if self.aws.get_xml_key(article_version[1])
+                    not in processed_xml_keys
+                    ]
+                for pmcid, versions in article_versions.items()
+                }
+            article_versions = {
+                pmcid: versions for pmcid, versions
+                in article_versions.items() if versions
                 }
 
-            if not pmcid_set:
+            if not article_versions:
                 logger.info("No XMLs to load. All done.")
                 return False
 
-        self.upload_xmls(db, pmcid_set=pmcid_set)
+        self.upload_xmls(db, article_versions)
         return True

@@ -37,6 +37,7 @@ from indra_db_service.errors import (
     TooManyConcurrentQueries,
 )
 from indra_db_service.concurrency import (
+    RETRY_AFTER_SECONDS,
     maybe_acquire_request_slot,
     release_request_slot,
 )
@@ -749,5 +750,5 @@ def handle_user_error(error):
 def handle_concurrency_error(error):
     logger.info("Rejected request: too many concurrent queries.")
     resp, status = error.response()
-    resp.headers["Retry-After"] = "2"
+    resp.headers["Retry-After"] = RETRY_AFTER_SECONDS
     return resp, status

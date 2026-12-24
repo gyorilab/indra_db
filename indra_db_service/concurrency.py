@@ -17,11 +17,8 @@ from indralab_auth_tools.src.models import Role, BadIdentity, User
 
 logger = logging.getLogger("db rest api")
 
-_UI_FORMATS = {"json-js", "html"}
-_FROM_AGENTS_PATH = "/statements/from_agents"
-
-_SLOT_ATTR = "concurrency_slot_id"
-_RETRY_AFTER_SECONDS = "2"
+SLOT_ATTR = "concurrency_slot_id"
+RETRY_AFTER_SECONDS = "4"
 
 
 def _normalized_path(path):
@@ -58,10 +55,10 @@ def is_limited_request(path, query_args=None) -> bool:
         query_args = request.args
     if path.startswith("/query/"):
         return True
-    if path != _FROM_AGENTS_PATH:
+    if path != "/statements/from_agents":
         return False
     fmt = str(query_args.get("format", "json")).lower()
-    return fmt not in _UI_FORMATS
+    return fmt not in {"json-js", "html"}
 
 
 def lookup_role_id_for_api_key(api_key):
@@ -247,16 +244,16 @@ def maybe_acquire_request_slot():
 
     if slot_id is None:
         resp, status = TooManyConcurrentQueries().response()
-        resp.headers["Retry-After"] = _RETRY_AFTER_SECONDS
+        resp.headers["Retry-After"] = RETRY_AFTER_SECONDS
         return resp, status
 
-    setattr(g, _SLOT_ATTR, slot_id)
+    setattr(g, SLOT_ATTR, slot_id)
     return None
 
 
 def release_request_slot():
     """Release the concurrency slot held by the current request, if any."""
-    slot_id = getattr(g, _SLOT_ATTR, None)
+    slot_id = getattr(g, SLOT_ATTR, None)
     if slot_id is None:
         return
     try:
@@ -264,7 +261,7 @@ def release_request_slot():
     except Exception:
         logger.exception("Failed to release concurrency slot %s.", slot_id)
     finally:
-        setattr(g, _SLOT_ATTR, None)
+        setattr(g, SLOT_ATTR, None)
 
 
 def _connect():

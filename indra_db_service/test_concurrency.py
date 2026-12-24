@@ -28,9 +28,9 @@ def _reload_app(
     if deployment is not None:
         os.environ["INDRA_DB_API_DEPLOYMENT"] = deployment
     if enabled:
-        os.environ["INDRA_DB_API_CONCURRENCY_ENABLED"] = "1"
+        os.environ["INDRA_DB_API_CONCURRENCY_LIMITING_ENABLED"] = "1"
     else:
-        os.environ.pop("INDRA_DB_API_CONCURRENCY_ENABLED", None)
+        os.environ.pop("INDRA_DB_API_CONCURRENCY_LIMITING_ENABLED", None)
     if sqlite_path is None:
         sqlite_path = str(HERE / "_test_concurrency.sqlite")
     os.environ["INDRA_DB_API_CONCURRENCY_SQLITE"] = sqlite_path

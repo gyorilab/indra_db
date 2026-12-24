@@ -231,7 +231,7 @@ def maybe_acquire_request_slot():
     :
         None if the request may proceed, otherwise a 429 response.
     """
-    limiting_active = bool(config.CONCURRENCY_ENABLED) and not config.TESTING["status"]
+    limiting_active = bool(config.CONCURRENCY_LIMITING_ENABLED) and not config.TESTING["status"]
     if not limiting_active or not is_limited_request(request.path):
         return None
 

@@ -10,7 +10,7 @@ __all__ = [
     "TESTING",
     "jwt_nontest_optional",
     "CURATOR_SALT",
-    "CONCURRENCY_ENABLED",
+    "CONCURRENCY_LIMITING_ENABLED",
     "ANON_MAX_INFLIGHT",
     "AUTH_MAX_INFLIGHT",
     "GLOBAL_MAX_INFLIGHT",
@@ -35,7 +35,7 @@ def _parse_role_ids(raw):
 
 # Concurrency limit defaults set for a 8-threaded deployment.
 BEHIND_PROXY = environ.get("INDRA_DB_API_BEHIND_PROXY", "0") == "1"
-CONCURRENCY_ENABLED = environ.get("INDRA_DB_API_CONCURRENCY_ENABLED", "0") == "1"
+CONCURRENCY_LIMITING_ENABLED = environ.get("INDRA_DB_API_CONCURRENCY_LIMITING_ENABLED", "0") == "1"
 ANON_MAX_INFLIGHT = int(environ.get("INDRA_DB_API_ANON_MAX_INFLIGHT", "2"))
 AUTH_MAX_INFLIGHT = int(environ.get("INDRA_DB_API_AUTH_MAX_INFLIGHT", "6"))
 # Leave at least one worker free for health checks and the search UI.

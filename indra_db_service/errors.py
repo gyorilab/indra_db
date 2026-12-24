@@ -31,3 +31,9 @@ class InsufficientPermission(HttpUserError):
     def __init__(self, resource):
         super(InsufficientPermission, self).\
             __init__(f"Insufficient permissions for: {resource}", 403)
+
+
+class TooManyConcurrentQueries(HttpUserError):
+    def __init__(self):
+        super(TooManyConcurrentQueries, self).\
+            __init__("Too many concurrent queries.", 429)

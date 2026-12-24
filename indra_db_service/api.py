@@ -34,6 +34,11 @@ from indra_db_service.errors import (
     HttpUserError,
     ResultTypeError,
     InvalidCredentials,
+    TooManyConcurrentQueries,
+)
+from indra_db_service.concurrency import (
+    maybe_acquire_request_slot,
+    release_request_slot,
 )
 
 from indra_db_service.config import *
@@ -163,6 +168,17 @@ else:
 # Apply wrappers to the app that will compress responses and enable CORS.
 Compress(app)
 CORS(app)
+
+
+@app.before_request
+def enforce_concurrency_limit():
+    return maybe_acquire_request_slot()
+
+
+@app.teardown_request
+def release_concurrency(exc):
+    release_request_slot()
+
 
 # The directory path to this location (works in any file system).
 HERE = Path(__file__).parent.absolute()
@@ -727,3 +743,11 @@ def list_all_curations():
 def handle_user_error(error):
     logger.error(f"Got user error ({error.err_code}): {error.msg}")
     return error.response()
+
+
+@app.errorhandler(TooManyConcurrentQueries)
+def handle_concurrency_error(error):
+    logger.info("Rejected request: too many concurrent queries.")
+    resp, status = error.response()
+    resp.headers["Retry-After"] = "2"
+    return resp, status

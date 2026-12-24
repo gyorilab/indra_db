@@ -4,7 +4,10 @@ info:
   description: |
     REST service for accessing pre-assembled INDRA Statements in the database.
     Supports querying by agents, statement type, statement hash, paper ids, and
-    submitting curations.
+    submitting curations. When concurrency limiting is enabled, default JSON
+    `/statements/from_agents` requests may return 429 if the caller or the
+    service already has too many of those queries in flight. Search UI formats
+    (`json-js`, `html`) are not limited.
   version: 1.0.0
   contact:
     name: Gyorilab
@@ -67,6 +70,8 @@ paths:
                 description: |
                   HTML document with statement information displayed with the 
                   possibility to curate each statement at the evidence level.
+        '429':
+          $ref: '#/components/responses/TooManyConcurrentQueries'
 
   /statements/from_hash/{hash}:
     get:
@@ -267,6 +272,28 @@ paths:
                   $ref: '#/components/schemas/CurationListEntry'
 
 components:
+  responses:
+    TooManyConcurrentQueries:
+      description: |
+        The caller or the service already has too many default JSON
+        `/statements/from_agents` queries in flight. Retry after the delay given
+        in the Retry-After header.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              result:
+                type: string
+                example: failure
+              reason:
+                type: string
+                example: Too many concurrent queries.
   parameters:
     FormatParam:
       name: format

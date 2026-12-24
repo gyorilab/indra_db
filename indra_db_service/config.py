@@ -10,19 +10,45 @@ __all__ = [
     "TESTING",
     "jwt_nontest_optional",
     "CURATOR_SALT",
+    "CONCURRENCY_ENABLED",
+    "ANON_MAX_INFLIGHT",
+    "AUTH_MAX_INFLIGHT",
+    "GLOBAL_MAX_INFLIGHT",
+    "SLOT_TTL_SECONDS",
+    "CONCURRENCY_SQLITE_PATH",
+    "UNLIMITED_ROLE_IDS",
 ]
 
 from os import environ
 from pathlib import Path
 from flask_jwt_extended import jwt_required
 
-BEHIND_PROXY = environ.get("INDRA_DB_API_BEHIND_PROXY", "0").lower() in {
-    "1",
-    "true",
-    "yes",
-    "t",
-    "y",
-}
+
+def _parse_role_ids(raw):
+    role_ids = set()
+    for part in raw.split(","):
+        part = part.strip()
+        if part:
+            role_ids.add(int(part))
+    return role_ids
+
+
+# Concurrency limit defaults set for a 8-threaded deployment.
+BEHIND_PROXY = environ.get("INDRA_DB_API_BEHIND_PROXY", "0") == "1"
+CONCURRENCY_ENABLED = environ.get("INDRA_DB_API_CONCURRENCY_ENABLED", "0") == "1"
+ANON_MAX_INFLIGHT = int(environ.get("INDRA_DB_API_ANON_MAX_INFLIGHT", "2"))
+AUTH_MAX_INFLIGHT = int(environ.get("INDRA_DB_API_AUTH_MAX_INFLIGHT", "6"))
+# Leave at least one worker free for health checks and the search UI.
+# This is the total number of requests that can be in flight across all workers.
+GLOBAL_MAX_INFLIGHT = int(environ.get("INDRA_DB_API_GLOBAL_MAX_INFLIGHT", "6"))
+SLOT_TTL_SECONDS = int(environ.get("INDRA_DB_API_SLOT_TTL", "360"))
+CONCURRENCY_SQLITE_PATH = environ.get(
+    "INDRA_DB_API_CONCURRENCY_SQLITE",
+    "/tmp/indra_db_api_concurrency.sqlite",
+)
+UNLIMITED_ROLE_IDS = _parse_role_ids(
+    environ.get("INDRA_DB_API_UNLIMITED_ROLE_IDS", "")
+)
 TITLE = "The INDRA Database"
 DEPLOYMENT = environ.get("INDRA_DB_API_DEPLOYMENT")
 BASE_URL = environ.get("INDRA_DB_API_BASE_URL")

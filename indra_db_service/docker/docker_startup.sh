@@ -7,7 +7,7 @@ export GILDA_TERMS="/root/.data/gilda/${GILDA_VERSION}/grounding_terms.db"
 # Set concurrency limiting
 export INDRA_DB_API_CONCURRENCY_LIMITING_ENABLED="${INDRA_DB_API_CONCURRENCY_LIMITING_ENABLED:-1}"
 
-exec gunicorn -w 4 --threads 2 -t 330 -b 0.0.0.0:8090 \
+exec gunicorn -w 8 -t 330 -b 0.0.0.0:8090 \
   -c /sw/indra_db/indra_db_service/gunicorn.conf.py \
   --access-logfile - \
   --forwarded-allow-ips '*' \
